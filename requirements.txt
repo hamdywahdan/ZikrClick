@@ -1,0 +1,4 @@
+PyQt5>=5.15
+pynput>=1.7
+edge-tts>=6.1
+tzdata
