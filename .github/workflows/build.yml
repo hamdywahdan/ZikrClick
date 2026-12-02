@@ -1,8 +1,10 @@
-name: Build ZikrClick
+name: Build and Release ZikrClick
 on:
   workflow_dispatch:
   push:
     branches: [main]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -14,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Stamp version
+        run: sed -i "s/^APP_VERSION = .*/APP_VERSION = \"1.${{ github.run_number }}\"/" zikr_click.py
       - name: Install
         run: pip install -r requirements.txt pyinstaller
       - name: Icon
@@ -28,13 +32,18 @@ jobs:
             --collect-data tzdata --collect-data certifi \
             --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 zikr_click.py
           cp dist/ZikrClick.exe ZikrClick.exe
+          sha256sum ZikrClick.exe | cut -d' ' -f1 > ZikrClick.exe.sha256
       - name: Build installer
         run: |
           choco install innosetup -y --no-progress
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" installer.iss
-      - uses: actions/upload-artifact@v4
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
         with:
-          name: ZikrClick
-          path: |
+          tag_name: v1.${{ github.run_number }}
+          name: ZikrClick 1.${{ github.run_number }}
+          make_latest: true
+          files: |
             ZikrClick.exe
+            ZikrClick.exe.sha256
             Output/ZikrClick_Setup.exe
