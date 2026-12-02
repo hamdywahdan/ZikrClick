@@ -1,0 +1,40 @@
+name: Build ZikrClick
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: pip install -r requirements.txt pyinstaller
+      - name: Icon
+        run: python make_icon.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Build exe
+        run: |
+          ICON=""
+          if [ -f zikr.ico ]; then ICON="--icon zikr.ico"; fi
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name ZikrClick $ICON \
+            --collect-data tzdata --collect-data certifi \
+            --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 zikr_click.py
+          cp dist/ZikrClick.exe ZikrClick.exe
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZikrClick
+          path: |
+            ZikrClick.exe
+            Output/ZikrClick_Setup.exe
