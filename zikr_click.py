@@ -32,7 +32,7 @@ from PyQt5.QtWidgets import (QApplication, QWidget, QSystemTrayIcon, QMenu, QAct
 
 APP = "ZikrClick"
 APP_VERSION = "0.0"                      # يستبدلها GitHub Actions تلقائيًا عند كل إصدار
-DEFAULT_REPO = "hamdywahdan/ZikrClick"   # ← عدّل هذا السطر: اسم مستودعك على GitHub
+DEFAULT_REPO = "hamdywahdan/ZikrClick"   # مستودع التحديث التلقائي على GitHub
 API_BASE = "https://api.github.com"
 IS_WIN = sys.platform == "win32"
 DATA = Path(os.environ.get("APPDATA", str(Path.home() / ".config"))) / APP
@@ -93,12 +93,13 @@ METHODS = {
 
 DEFAULTS = {
     "first_run": True,
-"auto_update": True, "auto_restart": True, "update_repo": "hamdywahdan/ZikrClick",
+    "auto_update": True, "auto_restart": True, "update_repo": DEFAULT_REPO,
     "enabled": True,
     "azkar": ["استغفر الله العظيم", "سبحان الله", "الحمد لله", "الله أكبر",
               "لا إله إلا الله", "سبحان الله وبحمده", "اللهم صلِّ على محمد",
               "لا حول ولا قوة إلا بالله"],
     "mode": "fixed", "fixed_index": 0, "seq_index": 0, "buttons": "left",
+    "merge_double_click": True,
     "font_family": "Segoe UI", "font_size": 28, "color": "#FFD54F",
     "bold": True, "outline": True, "animation": "float",
     "duration_ms": 1300, "distance": 60,
@@ -960,6 +961,7 @@ class Controller(QObject):
         self.mlistener = None
         self.hk = None
         self.picking = False
+        self._first_click = None
 
         self.tray = QSystemTrayIcon(make_icon(accent=self.cfg["ui_accent"], glass=self.cfg["glass"]), self)
         self.mini = MiniCounter(self)
@@ -1214,6 +1216,29 @@ class Controller(QObject):
         c["count_month"] += 1
         self.dirty = True
 
+    def _dbl_secs(self):
+        if IS_WIN:
+            try:
+                import ctypes
+                return max(0.2, min(1.0, ctypes.windll.user32.GetDoubleClickTime() / 1000.0))
+            except Exception:
+                pass
+        return 0.4
+
+    def _is_second_of_double(self, btn):
+        """النقرة الثانية في دبل كليك (نفس الزر، خلال زمن الدبل كليك، وفي نفس المكان تقريبًا)."""
+        if not self.cfg["merge_double_click"]:
+            self._first_click = None
+            return False
+        now, pos = time.monotonic(), QCursor.pos()
+        fc = self._first_click
+        if fc and fc[0] == btn and now - fc[1] <= self._dbl_secs() \
+                and abs(pos.x() - fc[2].x()) + abs(pos.y() - fc[2].y()) <= 12:
+            self._first_click = None
+            return True
+        self._first_click = (btn, now, pos)
+        return False
+
     def on_click(self, btn):
         c = self.cfg
         if self.picking:
@@ -1233,6 +1258,8 @@ class Controller(QObject):
         if self.settings and self.settings.isActiveWindow():
             return
         if c["buttons"] == "left" and btn != "left":
+            return
+        if self._is_second_of_double(btn):
             return
         self.count()
         if c["tasbih_mode"]:
@@ -1688,7 +1715,7 @@ class Settings(QWidget):
             b.clicked.connect(lambda _, f=fn: f())
             row.addWidget(b)
         left.addLayout(row)
-        g = QGroupBox("طريقة العرض")
+        g = QGroupBox("طريقة العرض والنقر")
         f = QFormLayout(g)
         self.cb_mode = self._combo([("ثابت على ذكر واحد", "fixed"), ("بالترتيب", "seq"),
                                     ("عشوائي", "random")], "mode", self._mode_changed)
@@ -1697,6 +1724,7 @@ class Settings(QWidget):
         f.addRow("الطريقة:", self.cb_mode)
         f.addRow("الذكر الثابت:", self.cb_fixed)
         f.addRow("يعمل مع:", self._combo([("الزر الأيسر فقط", "left"), ("كل أزرار الماوس", "any")], "buttons"))
+        f.addRow("", self._chk("احتساب الدبل كليك كضغطة واحدة", "merge_double_click"))
         h.addLayout(left, 3)
         h.addWidget(g, 2, Qt.AlignTop)
         self._refill_fixed()
