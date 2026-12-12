@@ -16,10 +16,11 @@ try:
 except Exception:
     pmouse = pkeyboard = None
 
-from PyQt5.QtCore import (Qt, QObject, pyqtSignal, QTimer, QPoint, QPointF,
+from PyQt5.QtCore import (Qt, QRectF, QObject, pyqtSignal, QTimer, QPoint, QPointF,
                           QVariantAnimation, QLockFile, QUrl, QSize)
 from PyQt5.QtGui import (QPainter, QPainterPath, QColor, QFont, QPen, QIcon,
-                         QPixmap, QCursor, QFontMetrics, QDesktopServices, QPalette)
+                         QPixmap, QCursor, QFontMetrics, QDesktopServices, QPalette,
+                         QLinearGradient, QRadialGradient, QPolygonF)
 from PyQt5.QtWidgets import (QApplication, QWidget, QSystemTrayIcon, QMenu, QAction,
                              QTabWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout,
                              QLabel, QPushButton, QCheckBox, QComboBox, QSpinBox,
@@ -92,7 +93,7 @@ METHODS = {
 
 DEFAULTS = {
     "first_run": True,
-    "auto_update": True, "auto_restart": True, "update_repo": DEFAULT_REPO,
+"auto_update": True, "auto_restart": True, "update_repo": "hamdywahdan/ZikrClick",
     "enabled": True,
     "azkar": ["استغفر الله العظيم", "سبحان الله", "الحمد لله", "الله أكبر",
               "لا إله إلا الله", "سبحان الله وبحمده", "اللهم صلِّ على محمد",
@@ -108,8 +109,11 @@ DEFAULTS = {
     "count_month": 0, "count_month_key": "",
     "place_mode": "mouse", "place_anchor": "tr", "place_custom": [300, 200],
     "place_margin": 40, "place_screen": "cursor", "offset_x": 0, "offset_y": -28,
-    "ui_mode": "auto", "ui_font": "Segoe UI", "ui_font_size": 10,
-    "ui_accent": "#1B7F5C", "ui_bg": "", "ui_text": "",
+    "ui_mode": "dark", "ui_font": "Segoe UI", "ui_font_size": 10,
+    "ui_accent": "#1E90FF", "ui_bg": "", "ui_text": "",
+    "bg_pattern": True, "bg_style": "rosette", "bg_pat_color": "", "bg_glow_color": "",
+    "bg_glow_pos": "left", "bg_pat_opacity": 45, "bg_glow": 75, "bg_scale": 100,
+    "glass": True, "glass_level": 60,
     "tasbih_mode": False,
     "tasbih": {"active": 0, "step": 0, "n": 0, "sets": [
         {"name": "أذكار ما بعد الصلاة", "items": [
@@ -404,37 +408,271 @@ def _mix(a, b, t):
 
 
 def theme_colors(c):
-    dark = resolve_mode(c) == "dark"
-    bg, panel, text = ("#1f2125", "#2a2d33", "#e8e8ea") if dark else ("#f3f5f8", "#ffffff", "#1c1e21")
+    mode = resolve_mode(c)
+    acc = c["ui_accent"] or "#1E90FF"
+    A = QColor(acc)
+    pattern = c.get("bg_pattern")
     if c["ui_bg"]:
-        b = QColor(c["ui_bg"])
-        bg = b.name()
-        panel = (b.lighter(120) if b.lightness() < 128 else b.lighter(104)).name()
-        if not c["ui_text"]:
-            text = "#f0f0f0" if b.lightness() < 128 else "#1c1e21"
-    if c["ui_text"]:
-        text = c["ui_text"]
-    accent = c["ui_accent"] or "#1B7F5C"
-    hl = "#ffffff" if QColor(accent).lightness() < 170 else "#000000"
-    return dict(bg=bg, panel=panel, text=text, accent=accent, hl=hl,
-                border=_mix(bg, text, 0.22).name(), mid=_mix(text, bg, 0.45).name())
+        bq = QColor(c["ui_bg"])
+        dark = bq.lightness() < 128
+        bg = bq.name()
+    elif pattern:
+        dark = mode == "dark"
+        bq = A.darker(480) if dark else _mix(acc, "#ffffff", 0.93)
+        bg = bq.name()
+    else:
+        dark = mode == "dark"
+        bg = "#1f2125" if dark else "#f3f5f8"
+        bq = QColor(bg)
+    if not c["ui_bg"] and not pattern:
+        panel = "#2a2d33" if dark else "#ffffff"
+    else:
+        panel = (bq.lighter(135) if dark else bq.lighter(104)).name()
+    text = c["ui_text"] or ("#e8e8ea" if dark else "#1c1e21")
+    lum = 0.299 * A.red() + 0.587 * A.green() + 0.114 * A.blue()
+    return dict(bg=bg, panel=panel, text=text, accent=acc, dark=dark,
+                hl="#000000" if lum > 150 else "#ffffff",
+                border=_mix(bg, text, 0.22).name(), mid=_mix(text, bg, 0.45).name(),
+                pat=(A.lighter(125) if dark else A.darker(130)).name(),
+                glow=(A.lighter(150) if dark else A).name())
+
+
+# ───────────────────────── الزخارف الإسلامية (رسم برمجي) ─────────────────────────
+def _petal_path(R, w):
+    p = QPainterPath()
+    p.moveTo(0, 0)
+    p.cubicTo(w, -R * 0.28, w * 0.9, -R * 0.72, 0, -R)
+    p.cubicTo(-w * 0.9, -R * 0.72, -w, -R * 0.28, 0, 0)
+    return p
+
+
+def _cell_rosette(p, s):
+    p.drawPolygon(QPolygonF([QPointF(s * math.cos(math.radians(60 * k)),
+                                     s * math.sin(math.radians(60 * k))) for k in range(6)]))
+    R = s * 0.76
+    for r, n, rot, wd in ((R, 8, 0, 0.30), (R * 0.8, 8, 22.5, 0.26),
+                          (R * 0.55, 8, 0, 0.24), (R * 0.3, 8, 22.5, 0.22)):
+        path = _petal_path(r, r * wd * 1.6)
+        for i in range(n):
+            p.save()
+            p.rotate(rot + i * 360.0 / n)
+            p.drawPath(path)
+            p.restore()
+    p.drawEllipse(QPointF(0, 0), s * 0.05, s * 0.05)
+    for i in range(8):
+        a = math.radians(i * 45 + 22.5)
+        p.drawEllipse(QPointF(math.cos(a) * R * 0.9, math.sin(a) * R * 0.9), s * 0.02, s * 0.02)
+
+
+def _cell_star(p, d):
+    R = d * 0.5
+    for rot in (45, 0):
+        p.drawPolygon(QPolygonF([QPointF(R * 1.12 * math.cos(math.radians(rot + 90 * k)),
+                                         R * 1.12 * math.sin(math.radians(rot + 90 * k))) for k in range(4)]))
+    p.drawPolygon(QPolygonF([QPointF(R * 0.5 * math.cos(math.radians(22.5 + 45 * k)),
+                                     R * 0.5 * math.sin(math.radians(22.5 + 45 * k))) for k in range(8)]))
+    p.drawEllipse(QPointF(0, 0), R * 0.16, R * 0.16)
+    p.save()
+    p.translate(d / 2, d / 2)
+    p.rotate(45)
+    p.drawRect(QRectF(-d * 0.08, -d * 0.08, d * 0.16, d * 0.16))
+    p.restore()
+
+
+def _draw_tiles(p, w, h, style, s):
+    if style == "star":
+        d = s * 1.9
+        for i in range(-1, int(w / d) + 2):
+            for j in range(-1, int(h / d) + 2):
+                p.save()
+                p.translate(i * d + d / 2, j * d + d / 2)
+                _cell_star(p, d)
+                p.restore()
+        return
+    dx, dy = 1.5 * s, math.sqrt(3) * s
+    for i in range(-1, int(w / dx) + 2):
+        for j in range(-1, int(h / dy) + 2):
+            p.save()
+            p.translate(i * dx, j * dy + (dy / 2 if i % 2 else 0))
+            if style == "circles":
+                p.drawEllipse(QPointF(0, 0), s * 1.732, s * 1.732)
+            else:
+                _cell_rosette(p, s)
+            p.restore()
+
+
+def render_pattern(w, h, dpr, c):
+    t = theme_colors(c)
+    W, H = max(1, int(w * dpr)), max(1, int(h * dpr))
+    pm = QPixmap(W, H)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(QColor(t["bg"]))
+    if not c["bg_pattern"]:
+        return pm
+    pat = QColor(c["bg_pat_color"] or t["pat"])
+    glow = QColor(c["bg_glow_color"] or t["glow"])
+    s = 70.0 * c["bg_scale"] / 100.0
+
+    def layer(color, alpha):
+        L = QPixmap(W, H)
+        L.setDevicePixelRatio(dpr)
+        L.fill(Qt.transparent)
+        q = QPainter(L)
+        q.setRenderHint(QPainter.Antialiasing)
+        col = QColor(color)
+        col.setAlpha(max(0, min(255, int(alpha))))
+        q.setPen(QPen(col, max(1.0, s / 55.0)))
+        q.setBrush(Qt.NoBrush)
+        _draw_tiles(q, w, h, c["bg_style"], s)
+        q.end()
+        return L
+
+    p = QPainter(pm)
+    p.drawPixmap(0, 0, layer(pat, 255 * c["bg_pat_opacity"] / 100.0 * 0.32))
+    g = c["bg_glow"] / 100.0
+    pos = c["bg_glow_pos"]
+    if g > 0:
+        cx, cy, rad = {"left": (0, h * 0.1, max(w, h) * 0.55),
+                       "right": (w, h * 0.1, max(w, h) * 0.55)}.get(pos, (w / 2, h / 2, max(w, h) * 0.45))
+        gl = layer(glow, 255)
+        gp = QPainter(gl)
+        gp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        rg = QRadialGradient(cx, cy, rad)
+        rg.setColorAt(0, QColor(0, 0, 0, int(255 * g)))
+        rg.setColorAt(1, QColor(0, 0, 0, 0))
+        gp.fillRect(QRectF(0, 0, w, h), rg)
+        gp.end()
+        p.drawPixmap(0, 0, gl)
+        tint = QRadialGradient(cx, cy, rad * 0.8)
+        tc = QColor(glow)
+        tc.setAlpha(int(90 * g))
+        tint.setColorAt(0, tc)
+        tc.setAlpha(0)
+        tint.setColorAt(1, tc)
+        p.fillRect(QRectF(0, 0, w, h), tint)
+    # تعتيم تدريجي بعيدًا عن مصدر التوهج
+    bgc = QColor(t["bg"])
+    if pos in ("left", "right"):
+        lg = QLinearGradient(0 if pos == "left" else w, 0, w if pos == "left" else 0, 0)
+        c0, c1 = QColor(bgc), QColor(bgc)
+        c0.setAlpha(0)
+        c1.setAlpha(235)
+        lg.setColorAt(0.12, c0)
+        lg.setColorAt(1, c1)
+        p.fillRect(QRectF(0, 0, w, h), lg)
+    else:
+        rv = QRadialGradient(w / 2, h / 2, max(w, h) * 0.75)
+        c0, c1 = QColor(bgc), QColor(bgc)
+        c0.setAlpha(0)
+        c1.setAlpha(170)
+        rv.setColorAt(0.35, c0)
+        rv.setColorAt(1, c1)
+        p.fillRect(QRectF(0, 0, w, h), rv)
+    p.end()
+    return pm
+
+
+def build_qss(t, c):
+    acc, hl, border, dark = t["accent"], t["hl"], t["border"], t["dark"]
+    A = QColor(acc)
+    base = f"""
+QToolTip{{background:{t['panel']};color:{t['text']};border:1px solid {border};padding:4px;}}
+QScrollArea{{background:transparent;border:none;}}
+QScrollArea > QWidget > QWidget{{background:transparent;}}
+QLabel#cur{{font-size:17pt;font-weight:bold;}}
+"""
+    if not c["glass"]:
+        return base + f"""
+QListWidget#sidebar{{background:{t['panel']};border:1px solid {border};border-radius:10px;outline:0;padding:4px;}}
+QListWidget#sidebar::item{{padding:9px 12px;border-radius:7px;margin:1px 2px;}}
+QListWidget#sidebar::item:selected{{background:{acc};color:{hl};}}
+QListWidget#sidebar::item:hover:!selected{{background:{border};}}
+QPushButton{{padding:5px 12px;border:1px solid {border};border-radius:6px;background:{t['panel']};}}
+QPushButton:hover{{border-color:{acc};}}
+QPushButton:checked{{background:{acc};color:{hl};border-color:{acc};}}
+QPushButton#big{{padding:14px 20px;font-size:17pt;font-weight:bold;background:{acc};color:{hl};border:none;}}
+QProgressBar{{border:1px solid {border};border-radius:6px;text-align:center;background:{t['panel']};}}
+QProgressBar::chunk{{background:{acc};border-radius:5px;}}
+QGroupBox{{border:1px solid {border};border-radius:8px;margin-top:12px;padding:8px;}}
+QGroupBox::title{{subcontrol-origin:margin;subcontrol-position:top right;padding:0 6px;}}
+QLabel#foot{{border-top:1px solid {border};padding:6px;}}
+"""
+    g = c["glass_level"] / 100.0
+    W = "255,255,255"
+    if dark:
+        ct, cb, cbd = int(14 + 40 * g), int(5 + 16 * g), f"rgba({W},{int(26 + 52 * g)})"
+        b1, b2, b3, b4 = int(60 + 70 * g), int(28 + 40 * g), int(10 + 16 * g), int(18 + 26 * g)
+        hv = 34
+    else:
+        ct, cb, cbd = int(150 + 80 * g), int(95 + 70 * g), "rgba(110,125,150,95)"
+        b1, b2, b3, b4 = 250, int(225 + 20 * g), int(190 + 30 * g), int(205 + 25 * g)
+        hv = 0
+    if dark:
+        pc = QColor(t["panel"])
+        PR = f"{pc.red()},{pc.green()},{pc.blue()}"
+        card = (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba({PR},{int(165 + 55 * g)}),"
+                f"stop:1 rgba({PR},{int(125 + 55 * g)}))")
+    else:
+        card = (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba({W},{ct}),stop:1 rgba({W},{cb}))")
+    btn = (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba({W},{b1}),stop:0.48 rgba({W},{b2}),"
+           f"stop:0.52 rgba({W},{b3}),stop:1 rgba({W},{b4}))")
+    btn_h = (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba({W},{min(255, b1 + hv)}),"
+             f"stop:0.48 rgba({W},{min(255, b2 + hv)}),stop:0.52 rgba({W},{min(255, b3 + hv)}),"
+             f"stop:1 rgba({W},{min(255, b4 + hv)}))")
+    a_hi, a_lo = A.lighter(165).name(), A.darker(118).name()
+    acc_g = (f"qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {a_hi},stop:0.48 {acc},"
+             f"stop:0.52 {a_lo},stop:1 {acc})")
+    return base + f"""
+QListWidget#sidebar{{background:{card};border:1px solid {cbd};border-radius:14px;outline:0;padding:5px;}}
+QListWidget#sidebar::item{{padding:9px 12px;border-radius:10px;margin:2px 3px;}}
+QListWidget#sidebar::item:selected{{background:{acc_g};color:{hl};border:1px solid rgba({W},110);}}
+QListWidget#sidebar::item:hover:!selected{{background:{btn};}}
+QPushButton{{padding:6px 14px;border:1px solid {cbd};border-radius:11px;background:{btn};}}
+QPushButton:hover{{background:{btn_h};border-color:{acc};}}
+QPushButton:pressed{{padding-top:8px;padding-bottom:4px;}}
+QPushButton:checked{{background:{acc_g};color:{hl};border:1px solid rgba({W},120);}}
+QPushButton#big{{padding:14px 22px;font-size:17pt;font-weight:bold;background:{acc_g};color:{hl};border:1px solid rgba({W},130);border-radius:16px;}}
+QProgressBar{{border:1px solid {cbd};border-radius:8px;text-align:center;background:{card};}}
+QProgressBar::chunk{{background:{acc_g};border-radius:7px;}}
+QGroupBox{{background:{card};border:1px solid {cbd};border-radius:14px;margin-top:14px;padding:10px;}}
+QGroupBox::title{{subcontrol-origin:margin;subcontrol-position:top right;padding:0 8px;}}
+QLabel#foot{{border-top:1px solid {cbd};padding:6px;}}
+"""
 
 
 # ───────────────────────── العناصر المرئية ─────────────────────────
-def make_icon(text=None, enabled=True, size=64, accent="#1B7F5C"):
+def make_icon(text=None, enabled=True, size=64, accent="#1E90FF", glass=True):
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
+    base = QColor(accent) if enabled else QColor("#7A7A7A")
+    m = size * 0.04
+    rect = QRectF(m, m, size - 2 * m, size - 2 * m)
+    if glass:
+        g = QLinearGradient(0, 0, 0, size)
+        g.setColorAt(0, base.lighter(165))
+        g.setColorAt(0.55, base)
+        g.setColorAt(1, base.darker(150))
+        p.setBrush(g)
+        p.setPen(QPen(QColor(255, 255, 255, 190), max(1.0, size * 0.04)))
+        p.drawEllipse(rect)
+        p.setPen(QPen(QColor(0, 0, 0, 50), max(1.0, size * 0.025)))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(rect.adjusted(size * 0.05, size * 0.05, -size * 0.05, -size * 0.05))
+    else:
+        p.setPen(Qt.NoPen)
+        p.setBrush(base)
+        p.drawEllipse(rect)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor(accent) if enabled else QColor("#7A7A7A"))
-    p.drawEllipse(2, 2, size - 4, size - 4)
     p.setBrush(QColor("white"))
     if text:
         f = QFont("Segoe UI")
         f.setBold(True)
         f.setPixelSize(40 if len(text) <= 2 else 32 if len(text) == 3 else 25)
         p.setFont(f)
+        p.setPen(QColor(0, 0, 0, 70))
+        p.drawText(pm.rect().translated(1, 2), Qt.AlignCenter, text)
         p.setPen(QColor("white"))
         p.drawText(pm.rect(), Qt.AlignCenter, text)
     else:
@@ -443,6 +681,13 @@ def make_icon(text=None, enabled=True, size=64, accent="#1B7F5C"):
         inner = QPainterPath()
         inner.addEllipse(size * 0.36, size * 0.14, size * 0.5, size * 0.56)
         p.drawPath(outer.subtracted(inner))
+    if glass:
+        gl = QLinearGradient(0, size * 0.08, 0, size * 0.55)
+        gl.setColorAt(0, QColor(255, 255, 255, 170))
+        gl.setColorAt(1, QColor(255, 255, 255, 12))
+        p.setBrush(gl)
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QRectF(size * 0.14, size * 0.07, size * 0.72, size * 0.48))
     p.end()
     return QIcon(pm)
 
@@ -564,9 +809,28 @@ class MiniCounter(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setBrush(QColor(0, 0, 0, 150))
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(self.rect(), 10, 10)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self.ctl.cfg["glass"]:
+            acc = QColor(self.ctl.cfg["ui_accent"])
+            g = QLinearGradient(0, 0, 0, r.height())
+            top, bot = QColor(acc.lighter(150)), QColor(acc.darker(170))
+            top.setAlpha(190)
+            bot.setAlpha(170)
+            g.setColorAt(0, top)
+            g.setColorAt(1, bot)
+            p.setBrush(g)
+            p.setPen(QPen(QColor(255, 255, 255, 140), 1.2))
+            p.drawRoundedRect(r, 12, 12)
+            gl = QLinearGradient(0, 0, 0, r.height() * 0.55)
+            gl.setColorAt(0, QColor(255, 255, 255, 110))
+            gl.setColorAt(1, QColor(255, 255, 255, 5))
+            p.setBrush(gl)
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(QRectF(r.left() + 3, r.top() + 2, r.width() - 6, r.height() * 0.5), 9, 9)
+        else:
+            p.setBrush(QColor(0, 0, 0, 150))
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(self.rect(), 10, 10)
         p.setFont(self.f)
         p.setPen(QColor("white"))
         p.drawText(self.rect(), Qt.AlignCenter, self.txt)
@@ -697,11 +961,14 @@ class Controller(QObject):
         self.hk = None
         self.picking = False
 
-        self.tray = QSystemTrayIcon(make_icon(accent=self.cfg["ui_accent"]), self)
+        self.tray = QSystemTrayIcon(make_icon(accent=self.cfg["ui_accent"], glass=self.cfg["glass"]), self)
         self.mini = MiniCounter(self)
         self.settings = None
         self._build_tray()
         self.apply_theme()
+        self._theme_timer = QTimer(self)
+        self._theme_timer.setSingleShot(True)
+        self._theme_timer.timeout.connect(self.apply_theme)
         self.updater = Updater(lambda: self.cfg)
         self.updater.sig_ready.connect(self.on_updated)
         for p in (Path(sys.executable).with_name(Path(sys.executable).name + ".old"),
@@ -778,26 +1045,14 @@ class Controller(QObject):
             p.setColor(QPalette.Disabled, role, QColor(t["mid"]))
         app.setPalette(p)
         app.setFont(QFont(c["ui_font"], int(c["ui_font_size"])))
-        app.setStyleSheet(f"""
-QToolTip{{background:{t['panel']};color:{t['text']};border:1px solid {t['border']};padding:4px;}}
-QListWidget#sidebar{{background:{t['panel']};border:1px solid {t['border']};border-radius:10px;outline:0;padding:4px;}}
-QListWidget#sidebar::item{{padding:9px 12px;border-radius:7px;margin:1px 2px;}}
-QListWidget#sidebar::item:selected{{background:{t['accent']};color:{t['hl']};}}
-QListWidget#sidebar::item:hover:!selected{{background:{t['border']};}}
-QPushButton{{padding:5px 12px;border:1px solid {t['border']};border-radius:6px;background:{t['panel']};}}
-QPushButton:hover{{border-color:{t['accent']};}}
-QPushButton:checked{{background:{t['accent']};color:{t['hl']};border-color:{t['accent']};}}
-QPushButton#big{{padding:14px 20px;font-size:17pt;font-weight:bold;background:{t['accent']};color:{t['hl']};border:none;}}
-QProgressBar{{border:1px solid {t['border']};border-radius:6px;text-align:center;background:{t['panel']};}}
-QProgressBar::chunk{{background:{t['accent']};border-radius:5px;}}
-QGroupBox{{border:1px solid {t['border']};border-radius:8px;margin-top:12px;padding:8px;}}
-QGroupBox::title{{subcontrol-origin:margin;subcontrol-position:top right;padding:0 6px;}}
-QLabel#foot{{border-top:1px solid {t['border']};padding:6px;}}
-QLabel#cur{{font-size:17pt;font-weight:bold;}}
-""")
+        app.setStyleSheet(build_qss(t, c))
         self.dirty = True
         if self.settings:
-            self.settings.setWindowIcon(make_icon(accent=c["ui_accent"]))
+            self.settings.setWindowIcon(make_icon(accent=c["ui_accent"], glass=c["glass"]))
+            self.settings.refresh_bg()
+
+    def apply_theme_soon(self):
+        self._theme_timer.start(120)
 
     # ── أيقونة الإشعارات ──
     def _build_tray(self):
@@ -1070,7 +1325,7 @@ QLabel#cur{{font-size:17pt;font-weight:bold;}}
         c = self.cfg
         n = self.counter_value()
         self.tray.setIcon(make_icon(fmt_n(n) if c["tray_counter"] else None, c["enabled"],
-                                    accent=c["ui_accent"]))
+                                    accent=c["ui_accent"], glass=c["glass"]))
         self.a_count.setText("العدّاد — " + self.counts_text().replace("    |    ", "  |  "))
         self.a_on.setChecked(c["enabled"])
         self.a_mute.setChecked(c["muted"])
@@ -1203,10 +1458,14 @@ class Settings(QWidget):
         self.ctl, self.c = ctl, ctl.cfg
         self._paints = {}
         self.setWindowTitle("ZikrClick — الإعدادات")
-        self.setWindowIcon(make_icon(accent=self.c["ui_accent"]))
+        self.setWindowIcon(make_icon(accent=self.c["ui_accent"], glass=self.c["glass"]))
         self.setLayoutDirection(Qt.RightToLeft)
         self.resize(980, 540)
         self.setMinimumSize(760, 420)
+        self._bgpix, self._bgkey, self._resizing = None, None, False
+        self._bg_timer = QTimer(self)
+        self._bg_timer.setSingleShot(True)
+        self._bg_timer.timeout.connect(self._bg_dirty)
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 0)
         root.setSpacing(6)
@@ -1233,7 +1492,8 @@ class Settings(QWidget):
         for name, fn in (("الأذكار", self._t_azkar), ("العرض والمكان", self._t_look),
                          ("السبحة", self._t_tasbih), ("الصوت", self._t_voice),
                          ("العدّاد", self._t_count), ("الصلاة", self._t_prayer),
-                         ("المظهر العام", self._t_theme), ("النظام", self._t_sys)):
+                         ("المظهر العام", self._t_theme), ("الخلفية والزجاج", self._t_bg),
+                         ("النظام", self._t_sys)):
             it = QListWidgetItem(name)
             it.setSizeHint(QSize(0, 38))
             self.side.addItem(it)
@@ -1253,13 +1513,41 @@ class Settings(QWidget):
         self.sync()
         self.tasbih_refresh()
 
+    # ── الخلفية ──
+    _BG_KEYS = ("bg_pattern", "bg_style", "bg_pat_color", "bg_glow_color", "bg_glow_pos", "bg_pat_opacity",
+                "bg_glow", "bg_scale", "ui_mode", "ui_accent", "ui_bg", "ui_text")
+
+    def refresh_bg(self):
+        self._bg_timer.start(40)
+
+    def _bg_dirty(self):
+        self._resizing = False
+        self._bgkey = None
+        self.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._resizing = True
+        self._bg_timer.start(160)
+
+    def paintEvent(self, e):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr) + tuple(str(self.c[k]) for k in self._BG_KEYS)
+        if (self._bgkey != key and not self._resizing) or self._bgpix is None:
+            self._bgpix = render_pattern(self.width(), self.height(), dpr, self.c)
+            self._bgkey = key
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(theme_colors(self.c)["bg"]))
+        p.drawPixmap(0, 0, self._bgpix)
+
     # ── أدوات ──
     def _scroll(self, w):
-        w.setAutoFillBackground(True)
         s = QScrollArea()
         s.setWidgetResizable(True)
         s.setFrameShape(QFrame.NoFrame)
         s.setWidget(w)
+        s.viewport().setAutoFillBackground(False)
+        w.setAutoFillBackground(False)
         return s
 
     def _set(self, k, v):
@@ -1308,7 +1596,7 @@ class Settings(QWidget):
         cb.currentIndexChanged.connect(f)
         return cb
 
-    def _slider(self, key, lo, hi, suffix):
+    def _slider(self, key, lo, hi, suffix, after=None):
         box = QWidget()
         h = QHBoxLayout(box)
         h.setContentsMargins(0, 0, 0, 0)
@@ -1321,6 +1609,7 @@ class Settings(QWidget):
         def f(v):
             lb.setText(f"{v}{suffix}")
             self._set(key, v)
+            after and after()
         s.valueChanged.connect(f)
         h.addWidget(s)
         h.addWidget(lb)
@@ -1971,6 +2260,65 @@ class Settings(QWidget):
         self.cb_uimode.blockSignals(True)
         self.cb_uimode.setCurrentIndex(self.cb_uimode.findData(new))
         self.cb_uimode.blockSignals(False)
+        self.ctl.apply_theme()
+
+    # ── الخلفية والزجاج ──
+    PRESETS = [("أزرق ملكي", dict(ui_mode="dark", ui_accent="#1E90FF")),
+               ("أخضر زمردي", dict(ui_mode="dark", ui_accent="#1B9A6C")),
+               ("ذهبي", dict(ui_mode="dark", ui_accent="#D4AF37")),
+               ("بنفسجي", dict(ui_mode="dark", ui_accent="#8E5CF7")),
+               ("عاجي فاتح", dict(ui_mode="light", ui_accent="#1B7F5C"))]
+
+    def _t_bg(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        soon = self.ctl.apply_theme_soon
+        g1 = QGroupBox("الزخارف والنقوش")
+        f = QFormLayout(g1)
+        f.addRow("", self._chk("تفعيل الزخارف الإسلامية في الخلفية", "bg_pattern", soon))
+        f.addRow("النقش:", self._combo([("وردة سداسية", "rosette"), ("نجمة ثمانية", "star"),
+                                        ("دوائر متداخلة", "circles")], "bg_style", soon))
+        r1 = QHBoxLayout()
+        r1.addWidget(self._color_btn("bg_pat_color", soon), 1)
+        r1.addWidget(self._reset_color("bg_pat_color", soon))
+        f.addRow("لون النقش:", r1)
+        r2 = QHBoxLayout()
+        r2.addWidget(self._color_btn("bg_glow_color", soon), 1)
+        r2.addWidget(self._reset_color("bg_glow_color", soon))
+        f.addRow("لون التوهج:", r2)
+        f.addRow("مكان التوهج:", self._combo([("أعلى اليسار", "left"), ("أعلى اليمين", "right"),
+                                              ("المنتصف", "center")], "bg_glow_pos", soon))
+        f.addRow("وضوح النقش:", self._slider("bg_pat_opacity", 0, 100, "%", soon))
+        f.addRow("شدة التوهج:", self._slider("bg_glow", 0, 100, "%", soon))
+        f.addRow("حجم النقش:", self._slider("bg_scale", 50, 200, "%", soon))
+        right = QVBoxLayout()
+        g2 = QGroupBox("الزجاج (الأزرار والأيقونات)")
+        f2 = QFormLayout(g2)
+        f2.addRow("", self._chk("تفعيل الشكل الزجاجي", "glass", soon))
+        f2.addRow("شدة الزجاج:", self._slider("glass_level", 0, 100, "%", soon))
+        g3 = QGroupBox("ثيمات جاهزة (لون + نقش + توهج)")
+        gl = QGridLayout(g3)
+        for i, (name, vals) in enumerate(self.PRESETS):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _, v=vals: self._preset(v))
+            gl.addWidget(b, i // 2, i % 2)
+        right.addWidget(g2)
+        right.addWidget(g3)
+        right.addStretch()
+        h.addWidget(g1, 1, Qt.AlignTop)
+        h.addLayout(right, 1)
+        return w
+
+    def _preset(self, vals):
+        self.c.update(vals)
+        self.c.update(ui_bg="", ui_text="", bg_pat_color="", bg_glow_color="", bg_pattern=True)
+        for k in ("ui_accent", "ui_bg", "ui_text", "bg_pat_color", "bg_glow_color"):
+            if k in self._paints:
+                self._paints[k]()
+        self.cb_uimode.blockSignals(True)
+        self.cb_uimode.setCurrentIndex(self.cb_uimode.findData(self.c["ui_mode"]))
+        self.cb_uimode.blockSignals(False)
+        self.ctl.persist()
         self.ctl.apply_theme()
 
     # ── النظام ──
