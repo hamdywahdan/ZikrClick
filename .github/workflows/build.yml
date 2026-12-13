@@ -19,7 +19,7 @@ jobs:
       - name: Stamp version
         run: sed -i "s/^APP_VERSION = .*/APP_VERSION = \"1.${{ github.run_number }}\"/" zikr_click.py
       - name: Install
-        run: pip install -r requirements.txt pyinstaller
+        run: pip install -r requirements.txt pyinstaller pillow
       - name: Icon
         run: python make_icon.py
         env:
@@ -37,6 +37,76 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" installer.iss
+      - name: Build MSIX package (Microsoft Store)
+        env:
+          MSYS_NO_PATHCONV: "1"
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          rm -rf msix_build && mkdir -p msix_build/Assets
+          cp ZikrClick.exe msix_build/ZikrClick.exe
+
+          # أيقونات MSIX من أيقونة البرنامج الحالية
+          python - <<'PYEOF'
+          import os
+          from PIL import Image, ImageDraw
+          if os.path.exists("zikr.ico"):
+              src = Image.open("zikr.ico").convert("RGBA")
+          else:
+              src = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+              ImageDraw.Draw(src).ellipse((8, 8, 248, 248), fill=(30, 144, 255, 255))
+          for name, size in (("StoreLogo", 50), ("Square44x44Logo", 44), ("Square150x150Logo", 150)):
+              src.resize((size, size), Image.Resampling.LANCZOS).save(f"msix_build/Assets/{name}.png")
+          PYEOF
+
+          cat > msix_build/AppxManifest.xml <<'XMLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+                   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+                   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+                   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+                   IgnorableNamespaces="uap rescap">
+            <Identity Name="HamdyWahdan.ZikrClick"
+                      Publisher="CN=CC5BFED2-BA2C-4A7F-A840-82D1D6398006"
+                      Version="1.7.0.0"
+                      ProcessorArchitecture="x64" />
+            <Properties>
+              <DisplayName>ZikrClick</DisplayName>
+              <PublisherDisplayName>Hamdy Wahdan</PublisherDisplayName>
+              <Logo>Assets\StoreLogo.png</Logo>
+            </Properties>
+            <Dependencies>
+              <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+            </Dependencies>
+            <Resources>
+              <Resource Language="en-us" />
+              <Resource Language="ar" />
+            </Resources>
+            <Applications>
+              <Application Id="ZikrClick" Executable="ZikrClick.exe" EntryPoint="Windows.FullTrustApplication">
+                <uap:VisualElements DisplayName="ZikrClick"
+                                    Description="Shows adhkar on every mouse click, with a tasbih counter and prayer time reminders."
+                                    BackgroundColor="transparent"
+                                    Square150x150Logo="Assets\Square150x150Logo.png"
+                                    Square44x44Logo="Assets\Square44x44Logo.png" />
+                <Extensions>
+                  <desktop:Extension Category="windows.startupTask" Executable="ZikrClick.exe" EntryPoint="Windows.FullTrustApplication">
+                    <desktop:StartupTask TaskId="ZikrClickStartup" Enabled="false" DisplayName="ZikrClick" />
+                  </desktop:Extension>
+                </Extensions>
+              </Application>
+            </Applications>
+            <Capabilities>
+              <rescap:Capability Name="runFullTrust" />
+            </Capabilities>
+          </Package>
+          XMLEOF
+
+          # makeappx.exe من Windows SDK (بدون توقيع - المتجر يوقّع الحزمة عند الرفع)
+          MAKEAPPX=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/makeappx.exe | sort -V | tail -1)
+          echo "Using: $MAKEAPPX"
+          "$MAKEAPPX" pack /d msix_build /p ZikrClick.msix /o
+          test -s ZikrClick.msix
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -47,3 +117,4 @@ jobs:
             ZikrClick.exe
             ZikrClick.exe.sha256
             Output/ZikrClick_Setup.exe
+            ZikrClick.msix
