@@ -885,6 +885,9 @@ class Updater(QObject):
             if not repo or "YOUR_GITHUB" in repo or "/" not in repo:
                 self._say("حدّد مستودع GitHub بصيغة  اسم_المستخدم/اسم_المستودع")
                 return
+            if "windowsapps" in str(sys.executable).lower():
+                self._say("نسخة Microsoft Store تتحدّث تلقائيًا عبر المتجر")
+                return
             if manual:
                 self._say("جاري البحث عن تحديث…")
             req = urllib.request.Request(f"{API_BASE}/repos/{repo}/releases/latest", headers=_UA)
@@ -2363,7 +2366,8 @@ class Settings(QWidget):
         b.clicked.connect(self._apply_hk)
         f.addRow("", b)
         f.addRow("", QLabel("الصيغة: <ctrl>+<alt>+z   أو   <ctrl>+<shift>+<f9>"))
-        f.addRow("", self._chk("تشغيل البرنامج مع بداية ويندوز", "autostart", self._autostart))
+        self.chk_auto = self._chk("تشغيل البرنامج مع بداية ويندوز", "autostart", self._autostart)
+        f.addRow("", self.chk_auto)
         o = QPushButton("فتح مجلد الإعدادات")
         o.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(DATA))))
         f.addRow("", o)
@@ -2396,6 +2400,18 @@ class Settings(QWidget):
 
     def _autostart(self):
         if not IS_WIN:
+            return
+        if "windowsapps" in str(sys.executable).lower():
+            # نسخة Microsoft Store: التشغيل مع ويندوز يُدار من إعدادات ويندوز (StartupTask)
+            self.chk_auto.blockSignals(True)
+            self.chk_auto.setChecked(False)
+            self.chk_auto.blockSignals(False)
+            self.c["autostart"] = False
+            self.ctl.persist()
+            QDesktopServices.openUrl(QUrl("ms-settings:startupapps"))
+            QMessageBox.information(self, "التشغيل مع ويندوز",
+                                    "في نسخة Microsoft Store يتم التحكم من إعدادات ويندوز:\n"
+                                    "التطبيقات ← بدء التشغيل ← فعّل ZikrClick.")
             return
         try:
             import winreg
